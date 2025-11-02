@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, maximum-scale=1.0">
+    <title>Privacy Glass</title>
+    
+    <!-- Load face-api.js (lightweight models) -->
+    <script src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
+    
+    <style>
+        :root {
+            --bg-color: #000000;
+            --text-color: #f0f0f0;
+            --neon-blue: #00bfff;
+            --glow-shadow: 0 0 15px var(--neon-blue), 0 0 5px var(--neon-blue);
+            --success-green: #00ff7f;
+            --fail-red: #ff4d4d;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+        }
+
+        /* This wrapper holds all main content and is what gets blurred */
+        #main-content {
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            transition: filter 0.4s ease-in-out;
+        }
+
+        /* Centered glowing title */
+        h1 {
+            font-size: 2rem;
+            font-weight: 500;
+            color: var(--neon-blue);
+            text-shadow: var(--glow-shadow);
+            position: absolute;
+            top: 5vh;
+            left: 50%;
+            transform: translateX(-50%);
+        }
+
+        /* --- Intro View --- */
+        #intro-view {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            opacity: 1;
+            transition: opacity 0.5s ease-in-out;
+        }
+        
+        #intro-view.hidden {
+            opacity: 0;
+            display: none;
+            pointer-events: none;
+        }
+
+        #intro-message {
+            font-size: 1.1rem;
+            color: #aaa;
+            margin-top: 24px;
+            min-height: 1.5em;
+            text-align: center;
+        }
+
+        /* --- Video Element Styling --- */
+        #video-preview {
+            display: none; /* Hidden until models load */
+            opacity: 0;
+            transition: all 0.5s ease-in-out;
+        }
+
+        /* Class added by JS during the intro setup */
+        .video-intro-setup {
+            display: block !important;
+            opacity: 1 !important;
+            width: min(250px, 70vw);
+            height: min(250px, 70vw);
+            border-radius: 50%;
+            object-fit: cover; /* Fills the circle */
+            transform: scaleX(-1); /* Mirrors the camera */
+            border: 4px solid var(--neon-blue);
+            box-shadow: var(--glow-shadow), inset 0 0 10px var(--neon-blue);
+            animation: pulse-glow 2.5s infinite ease-in-out;
+            cursor: pointer;
+        }
+        
+        /* Class added by JS for background detection */
+        .video-background-hidden {
+            position: fixed;
+            top: -1000px;
+            left: -1000px;
+            width: 1px;
+            height: 1px;
+            opacity: 0;
+            display: block !important;
+        }
+
+        @keyframes pulse-glow {
+            0% {
+                box-shadow: var(--glow-shadow), inset 0 0 10px var(--neon-blue);
+            }
+            50% {
+                box-shadow: 0 0 25px var(--neon-blue), 0 0 10px var(--neon-blue), inset 0 0 15px var(--neon-blue);
+            }
+            100% {
+                box-shadow: var(--glow-shadow), inset 0 0 10px var(--neon-blue);
+            }
+        }
+
+        /* --- Active Status Indicator --- */
+        #status-indicator {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            padding: 8px 12px;
+            font-size: 0.9rem;
+            font-weight: 500;
+            border-radius: 20px;
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(5px);
+            -webkit-backdrop-filter: blur(5px);
+            opacity: 0;
+            transition: opacity 0.5s ease;
+            display: none; /* Hidden by default */
+        }
+
+        /* --- Reset Button --- */
+        #reset-button {
+            position: fixed;
+            bottom: 20px;
+            left: 20px;
+            font-size: 0.9rem;
+            font-weight: 500;
+            color: #aaa;
+            background: transparent;
+            border: 1px solid #aaa;
+            border-radius: 20px;
+            padding: 8px 12px;
+            cursor: pointer;
+            opacity: 0;
+            transition: opacity 0.5s ease;
+            display: none; /* Hidden by default */
+        }
+        #reset-button:hover {
+            color: white;
+            border-color: white;
+        }
+
+        /* --- Privacy Overlay (Frosted Glass) --- */
+        #privacy-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            
+            /* Frosted glass effect */
+            background-color: rgba(0, 0, 0, 0.3);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            z-index: 1000;
+            opacity: 0;
+            pointer-events: none; /* Allows clicks to go through when hidden */
+            transition: opacity 0.3s ease;
+        }
+        
+        #privacy-overlay.visible {
+            opacity: 1;
+            pointer-events: all;
+        }
+
+        .overlay-content {
+            font-size: 1.5rem;
+            font-weight: 600;
+        }
+
+        .overlay-content span {
+            font-size: 3rem;
+            display: block;
+            margin-bottom: 10px;
+        }
+
+    </style>
+</head>
+<body>
+
+    <!-- This overlay is shown when privacy is triggered -->
+    <div id="privacy-overlay">
+        <div class="overlay-content">
+            <span id="overlay-emoji">👀</span>
+            <p id="overlay-message">Someone's peeking!</p>
+        </div>
+    </div>
+
+    <!-- Main app content (this gets blurred) -->
+    <div id="main-content">
+        <h1>Privacy Glass</h1>
+
+        <!-- Intro View for Face Setup -->
+        <div id="intro-view">
+            <video id="video-preview" autoplay playsinline muted></video>
+            <p id="intro-message">Loading AI models...</p>
+        </div>
+    </div>
+    
+    <!-- Status indicator (bottom-right) -->
+    <div id="status-indicator"></div>
+
+    <!-- Reset button (bottom-left) -->
+    <button id="reset-button">Re-scan Face</button>
+
+    <script>
+        // --- DOM Elements ---
+        const video = document.getElementById('video-preview');
+        const mainContent = document.getElementById('main-content');
+        const introView = document.getElementById('intro-view');
+        const introMessage = document.getElementById('intro-message');
+        
+        const overlay = document.getElementById('privacy-overlay');
+        const overlayEmoji = document.getElementById('overlay-emoji');
+        const overlayMessage = document.getElementById('overlay-message');
+        
+        const statusIndicator = document.getElementById('status-indicator');
+        const resetButton = document.getElementById('reset-button');
+
+        // --- Constants ---
+        const MODEL_URL = 'https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@0.22.2/weights';
+        const STORAGE_KEY = 'privacyGlassUserFace_v2';
+        const DETECTION_INTERVAL = 1000; // 1 second
+        const LOCK_DELAY = 1000; // 1-second delay before locking
+        const FACE_MATCH_THRESHOLD = 0.5; // Stricter match
+
+        // --- State Variables ---
+        let authorizedDescriptor = null;
+        let faceMatcher = null;
+        let detectionIntervalId = null;
+        let misdetectionTimer = null;
+        let isLocked = false;
+        let isCameraActive = false;
+        let isAppInitialized = false;
+
+        /**
+         * @brief Loads the lightweight AI models from the CDN.
+         */
+        async function loadModels() {
+            try {
+                await Promise.all([
+                    faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
+                    faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL),
+                    faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL)
+                ]);
+                console.log("AI Models Loaded");
+            } catch (error) {
+                console.error("Error loading models:", error);
+                introMessage.textContent = "Error loading AI. Refresh.";
+            }
+        }
+
+        /**
+         * @brief Starts the user's front-facing camera with mobile-friendly resolution.
+         */
+        async function startCamera() {
+            if (isCameraActive) return;
+            console.log("Requesting camera...");
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    video: { 
+                        facingMode: 'user',
+                        width: { ideal: 480 },
+                        height: { ideal: 640 }
+                    },
+                    audio: false
+                });
+                video.srcObject = stream;
+                isCameraActive = true;
+                console.log("Camera started");
+            } catch (err) {
+                console.error("Camera access denied:", err);
+                introMessage.textContent = "Camera access is required. Please enable it and refresh.";
+            }
+        }
+
+        /**
+         * @brief Stops the camera stream.
+         */
+        function stopCamera() {
+            if (video.srcObject) {
+                video.srcObject.getTracks().forEach(track => track.stop());
+                video.srcObject = null;
+                isCameraActive = false;
+                console.log("Camera stopped");
+            }
+        }
+
+        /**
+         * @brief Main function for handling the initial face setup animation.
+         */
+        async function handleSetup() {
+            if (!isCameraActive) {
+                console.log("Waiting for camera...");
+                return;
+            }
+
+            // Start scanning for a face
+            const setupInterval = setInterval(async () => {
+                const detection = await faceapi.detectSingleFace(video, new faceapi.TinyFaceDetectorOptions())
+                    .withFaceLandmarks()
+                    .withFaceDescriptor();
+
+                if (detection) {
+                    clearInterval(setupInterval);
+                    
+                    // Face recognized!
+                    authorizedDescriptor = detection.descriptor;
+                    faceMatcher = new faceapi.FaceMatcher(authorizedDescriptor, FACE_MATCH_THRESHOLD);
+                    
+                    // Store in localStorage
+                    localStorage.setItem(STORAGE_KEY, JSON.stringify(Array.from(authorizedDescriptor)));
+                    console.log("Face setup complete!");
+                    introMessage.textContent = 'Face recognized ✅';
+
+                    // --- Animate out intro and transition to active mode ---
+                    video.classList.remove('video-intro-setup');
+                    video.style.opacity = '0'; // Fade out video
+                    
+                    setTimeout(() => {
+                        introView.classList.add('hidden');
+                        video.classList.add('video-background-hidden'); // Move to background
+                        video.style.opacity = '1'; // Make it "visible" in background
+                        
+                        // Show active elements
+                        statusIndicator.style.display = 'block';
+                        resetButton.style.display = 'block';
+                        setTimeout(() => {
+                            statusIndicator.style.opacity = '1';
+                            resetButton.style.opacity = '1';
+                        }, 10);
+                        
+                        startDetectionLoop(); // Start the main privacy loop
+                    }, 1500); // Wait for "Face recognized" message
+                } else {
+                    introMessage.textContent = 'Align your face 👤';
+                }
+            }, 500);
+        }
+
+        /**
+         * @brief The main detection loop that runs continuously.
+         */
+        function startDetectionLoop() {
+            if (detectionIntervalId) clearInterval(detectionIntervalId);
+            
+            console.log("Starting main detection loop...");
+            updateStatus("🟢 Authorized", 'var(--success-green)');
+
+            detectionIntervalId = setInterval(async () => {
+                if (!isCameraActive || !faceMatcher) return;
+
+                const detections = await faceapi.detectAllFaces(video, new faceapi.TinyFaceDetectorOptions())
+                    .withFaceLandmarks()
+                    .withFaceDescriptors();
+
+                if (detections.length === 0) {
+                    triggerLock("🚫 No face detected!");
+                } else {
+                    let isAuthorized = false;
+                    let unknownFaces = 0;
+
+                    for (const d of detections) {
+                        const match = faceMatcher.findBestMatch(d.descriptor);
+                        if (match.label !== 'unknown') {
+                            isAuthorized = true;
+                        } else {
+                            unknownFaces++;
+                        }
+                    }
+
+                    if (isAuthorized && unknownFaces === 0) {
+                        triggerUnlock(); // Only authorized user
+                    } else if (isAuthorized && unknownFaces > 0) {
+                        triggerLock("👀 Someone's peeking!"); // Auth + stranger
+                    } else {
+                        triggerLock("🔴 Unknown Face"); // Only stranger
+                    }
+                }
+            }, DETECTION_INTERVAL);
+        }
+
+        /**
+         * @brief Stops the detection loop.
+         */
+        function stopDetectionLoop() {
+            if (detectionIntervalId) {
+                clearInterval(detectionIntervalId);
+                detectionIntervalId = null;
+                console.log("Stopped detection loop.");
+            }
+        }
+
+        /**
+         * @brief Initiates the screen lock sequence with a delay.
+         * @param {string} statusMessage - The message for the status indicator.
+         */
+        function triggerLock(statusMessage) {
+            updateStatus(statusMessage, 'var(--fail-red)');
+
+            // If already locked, just update the overlay message
+            if (isLocked) {
+                overlayEmoji.textContent = statusMessage.split(' ')[0]; // "🚫", "👀", "🔴"
+                overlayMessage.textContent = statusMessage.substring(statusMessage.indexOf(' ') + 1);
+                return;
+            }
+
+            // If lock timer isn't already running, start it
+            if (!misdetectionTimer) {
+                console.log(`Lock triggered. Starting ${LOCK_DELAY}ms grace period...`);
+                misdetectionTimer = setTimeout(() => {
+                    lockScreen(statusMessage);
+                    misdetectionTimer = null;
+                }, LOCK_DELAY);
+            }
+        }
+
+        /**
+         * @brief Unlocks the screen or cancels a pending lock.
+         */
+        function triggerUnlock() {
+            updateStatus("🟢 Authorized", 'var(--success-green)');
+
+            // If a lock was pending, cancel it
+            if (misdetectionTimer) {
+                console.log("False alarm. Cancelling lock.");
+                clearTimeout(misdetectionTimer);
+                misdetectionTimer = null;
+            }
+
+            // If screen is locked, unlock it
+            if (isLocked) {
+                unlockScreen();
+            }
+        }
+
+        /**
+         * @brief Applies the blur filter and shows the overlay.
+         * @param {string} statusMessage - The message to display.
+         */
+        function lockScreen(statusMessage) {
+            console.log("LOCKING SCREEN:", statusMessage);
+            mainContent.style.filter = 'blur(10px)';
+            
+            overlayEmoji.textContent = statusMessage.split(' ')[0];
+            overlayMessage.textContent = statusMessage.substring(statusMessage.indexOf(' ') + 1);
+            overlay.classList.add('visible');
+            
+            isLocked = true;
+        }
+
+        /**
+         * @brief Removes the blur filter and hides the overlay.
+         */
+        function unlockScreen() {
+            console.log("UNLOCKING SCREEN");
+            mainContent.style.filter = 'none';
+            overlay.classList.remove('visible');
+            isLocked = false;
+        }
+
+        /**
+         * @brief Updates the bottom-right status indicator.
+         */
+        function updateStatus(text, color) {
+            if (statusIndicator.textContent !== text) {
+                statusIndicator.textContent = text;
+                statusIndicator.style.color = color;
+                statusIndicator.style.borderColor = color;
+            }
+        }
+
+        /**
+         * @brief Checks localStorage for a saved face and starts the correct flow.
+         */
+        async function checkAndStart() {
+            await loadModels();
+            await startCamera();
+
+            const data = localStorage.getItem(STORAGE_KEY);
+            if (data && faceapi.nets.tinyFaceDetector.isLoaded) {
+                // --- Authorized User Flow ---
+                console.log("Authorized face found in storage.");
+                authorizedDescriptor = new Float32Array(JSON.parse(data));
+                faceMatcher = new faceapi.FaceMatcher(authorizedDescriptor, FACE_MATCH_THRESHOLD);
+                
+                // Hide intro, show active elements
+                introView.classList.add('hidden');
+                statusIndicator.style.display = 'block';
+                resetButton.style.display = 'block';
+                setTimeout(() => {
+                    statusIndicator.style.opacity = '1';
+                    resetButton.style.opacity = '1';
+                }, 10);
+
+                // Set video to background mode
+                video.classList.add('video-background-hidden');
+                video.style.display = 'block';
+                
+                startDetectionLoop();
+
+            } else if (faceapi.nets.tinyFaceDetector.isLoaded) {
+                // --- New User Setup Flow ---
+                console.log("No authorized face found. Starting setup.");
+                video.classList.add('video-intro-setup');
+                video.style.display = 'block';
+                video.style.opacity = '1';
+                introMessage.textContent = 'Tap to start...'; // Ready for setup
+                
+                // Start setup loop on video click
+                video.addEventListener('click', () => {
+                    if (isAppInitialized) return; // Prevent re-running setup
+                    isAppInitialized = true;
+                    introMessage.textContent = 'Scanning...';
+                    handleSetup();
+                }, { once: true }); // Only allow one click
+            }
+        }
+
+        /**
+         * @brief Resets the app and clears the saved face.
+         */
+        function handleReset() {
+            console.log("Resetting authorized face...");
+            stopDetectionLoop();
+            localStorage.removeItem(STORAGE_KEY);
+            authorizedDescriptor = null;
+            faceMatcher = null;
+            isAppInitialized = false;
+            
+            if (isLocked) {
+                unlockScreen();
+            }
+
+            // Hide active elements
+            statusIndicator.style.opacity = '0';
+            resetButton.style.opacity = '0';
+            setTimeout(() => {
+                statusIndicator.style.display = 'none';
+                resetButton.style.display = 'none';
+            }, 500);
+
+            // Show intro view
+            introView.classList.remove('hidden');
+            video.classList.remove('video-background-hidden');
+            video.classList.add('video-intro-setup');
+            video.style.opacity = '1';
+            introMessage.textContent = 'Tap to re-scan';
+            
+            // Re-add the setup listener
+            video.addEventListener('click', () => {
+                if (isAppInitialized) return;
+                isAppInitialized = true;
+                introMessage.textContent = 'Scanning...';
+                handleSetup();
+            }, { once: true });
+        }
+
+        /**
+         * @brief Pauses/resumes detection when tab visibility changes.
+         */
+        async function handleVisibilityChange() {
+            if (!faceMatcher) return; // Don't do anything if app isn't set up
+
+            if (document.hidden) {
+                // Tab is hidden, stop detection and camera to save battery
+                console.log("Tab hidden, pausing detection.");
+                stopDetectionLoop();
+                stopCamera();
+            } else {
+                // Tab is visible, restart camera and detection
+                console.log("Tab visible, resuming detection.");
+                await startCamera();
+                if (isCameraActive) {
+                    startDetectionLoop();
+                }
+            }
+        }
+
+        // --- Event Listeners ---
+        resetButton.addEventListener('click', handleReset);
+        document.addEventListener('visibilitychange', handleVisibilityChange);
+        video.onloadedmetadata = () => {
+            console.log("Video metadata loaded");
+            video.play();
+        }
+
+        // --- App Initialization ---
+        window.onload = checkAndStart;
+
+    </script>
+</body>
+</html>
